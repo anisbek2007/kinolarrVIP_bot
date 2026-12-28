@@ -1,9 +1,23 @@
+
+from datetime import datetime
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery
 from database import fetchall, fetchone, execute
 from keyboards import movie_actions
 
 router = Router()
+
+
+def has_active_premium(user):
+    if not user or not user.get("premium_until"):
+        return False
+
+    try:
+        expiry = datetime.fromisoformat(user["premium_until"])
+        return expiry > datetime.now()
+    except (ValueError, TypeError):
+        return False
+
 
 def movie_caption(movie):
     return (
@@ -16,79 +30,159 @@ def movie_caption(movie):
         f"{movie.get('description') or ''}"
     )
 
+
+async def can_watch(user_id, movie):
+    if not movie.get("is_premium"):
+        return True
+
+    user = await fetchone(
+        "SELECT premium_until FROM users WHERE user_id=?",
+        (user_id,)
+    )
+    return has_active_premium(user)
+
+
 async def send_movie(message, movie):
-    await execute("UPDATE movies SET views=views+1 WHERE id=?", (movie["id"],))
+    if not await can_watch(message.from_user.id, movie):
+        return await message.answer(
+            "👑 <b>Bu kino faqat Premium foydalanuvchilar uchun!</b>\n\n"
+            "Kinoni ko‘rish uchun Premium obuna kerak."
+        )
+
+    await execute(
+        "UPDATE movies SET views=views+1 WHERE id=?",
+        (movie["id"],)
+    )
+
     caption = movie_caption(movie)
     markup = movie_actions(movie["code"])
+
     if movie.get("poster"):
-        await message.answer_photo(movie["poster"], caption=caption, reply_markup=markup)
+        await message.answer_photo(
+            movie["poster"],
+            caption=caption,
+            reply_markup=markup
+        )
     elif movie.get("file_id"):
-        await message.answer_video(movie["file_id"], caption=caption, reply_markup=markup)
+        await message.answer_video(
+            movie["file_id"],
+            caption=caption,
+            reply_markup=markup
+        )
     else:
         await message.answer(caption, reply_markup=markup)
+
 
 @router.message(F.text == "🔎 Kino qidirish")
 async def ask_search(message: Message):
     await message.answer("Kino nomini yoki kodini yuboring.")
 
+
 @router.message(F.text == "📂 Kategoriyalar")
 async def categories(message: Message):
     rows = await fetchall(
-        "SELECT DISTINCT category FROM movies WHERE category IS NOT NULL AND category!='' ORDER BY category"
+        "SELECT DISTINCT category FROM movies "
+        "WHERE category IS NOT NULL AND category!='' "
+        "AND is_premium=0 ORDER BY category"
     )
+
     if not rows:
         return await message.answer("Hozircha kategoriyalar mavjud emas.")
-    await message.answer("Kategoriyalar:\n" + "\n".join("• " + row["category"] for row in rows) +
-                         "\n\nKino topish uchun kategoriya nomini yuboring.")
+
+    await message.answer(
+        "Kategoriyalar:\n" +
+        "\n".join("• " + row["category"] for row in rows) +
+        "\n\nKino topish uchun kategoriya nomini yuboring."
+    )
+
 
 @router.message(F.text == "🆕 Yangi kinolar")
 async def newest(message: Message):
-    rows = await fetchall("SELECT * FROM movies ORDER BY id DESC LIMIT 10")
+    rows = await fetchall(
+        "SELECT * FROM movies WHERE is_premium=0 "
+        "ORDER BY id DESC LIMIT 10"
+    )
+
     if not rows:
         return await message.answer("Hozircha kino yo‘q.")
+
     for movie in rows:
         await send_movie(message, movie)
 
+
 @router.message(F.text == "🔥 Mashhur kinolar")
 async def popular(message: Message):
-    rows = await fetchall("SELECT * FROM movies ORDER BY views DESC LIMIT 10")
+    rows = await fetchall(
+        "SELECT * FROM movies WHERE is_premium=0 "
+        "ORDER BY views DESC LIMIT 10"
+    )
+
     if not rows:
         return await message.answer("Hozircha kino yo‘q.")
+
     for movie in rows:
         await send_movie(message, movie)
+
 
 @router.callback_query(F.data.startswith("fav:"))
 async def favorite_toggle(call: CallbackQuery):
     code = call.data.split(":", 1)[1]
-    movie = await fetchone("SELECT id FROM movies WHERE code=?", (code,))
+
+    movie = await fetchone(
+        "SELECT id FROM movies WHERE code=?",
+        (code,)
+    )
+
     if not movie:
         return await call.answer("Kino topilmadi", show_alert=True)
+
     exists = await fetchone(
         "SELECT 1 AS ok FROM favorites WHERE user_id=? AND movie_id=?",
         (call.from_user.id, movie["id"])
     )
+
     if exists:
-        await execute("DELETE FROM favorites WHERE user_id=? AND movie_id=?",
-                      (call.from_user.id, movie["id"]))
+        await execute(
+            "DELETE FROM favorites WHERE user_id=? AND movie_id=?",
+            (call.from_user.id, movie["id"])
+        )
         await call.answer("Sevimlilardan o‘chirildi")
     else:
-        await execute("INSERT OR IGNORE INTO favorites(user_id,movie_id) VALUES(?,?)",
-                      (call.from_user.id, movie["id"]))
+        await execute(
+            "INSERT OR IGNORE INTO favorites(user_id,movie_id) VALUES(?,?)",
+            (call.from_user.id, movie["id"])
+        )
         await call.answer("Sevimlilarga qo‘shildi")
+
 
 @router.message()
 async def search_movie(message: Message):
     if not message.text or message.text.startswith("/"):
         return
+
     query = message.text.strip()
-    await execute("INSERT INTO searches(user_id,query) VALUES(?,?)", (message.from_user.id, query))
-    movie = await fetchone("SELECT * FROM movies WHERE code=? COLLATE NOCASE", (query,))
+
+    await execute(
+        "INSERT INTO searches(user_id,query) VALUES(?,?)",
+        (message.from_user.id, query)
+    )
+
+    movie = await fetchone(
+        "SELECT * FROM movies WHERE code=? COLLATE NOCASE",
+        (query,)
+    )
+
     if not movie:
         movie = await fetchone(
-            "SELECT * FROM movies WHERE title LIKE ? COLLATE NOCASE ORDER BY views DESC LIMIT 1",
+            "SELECT * FROM movies WHERE title LIKE ? "
+            "COLLATE NOCASE ORDER BY views DESC LIMIT 1",
             (f"%{query}%",)
         )
+
     if movie:
         await send_movie(message, movie)
     else:
-        await message.answer("😕 Kino topilmadi. Kino so‘rash uchun /request Kino nomi deb yozing.")
+        await message.answer(
+            "😕 Kino topilmadi.\n"
+            "Kino so‘rash uchun /request Kino nomi deb yozing."
+        )
