@@ -103,3 +103,31 @@ async def broadcast(message: Message):
         except Exception:
             pass
     await message.answer(f"Yuborildi: {sent}/{len(users)}")
+import aiosqlite
+from aiogram.types import FSInputFile
+from config import DATABASE_PATH
+
+@router.message(Command("exportdb"))
+async def export_database(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+
+    backup_path = "/tmp/kinolar_backup.db"
+
+    try:
+        async with aiosqlite.connect(DATABASE_PATH) as source:
+            async with aiosqlite.connect(backup_path) as backup:
+                await source.backup(backup)
+
+        document = FSInputFile(
+            backup_path,
+            filename="kinolar_backup.db"
+        )
+
+        await message.answer_document(
+            document,
+            caption="✅ Ma'lumotlar bazasi zaxira nusxasi"
+        )
+
+    except Exception as error:
+        await message.answer(f"Xatolik: {error}")
