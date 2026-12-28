@@ -7,6 +7,7 @@ from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
 
 from config import BOT_TOKEN
 from database import init_db
@@ -45,7 +46,8 @@ async def main():
         default=DefaultBotProperties(parse_mode=ParseMode.HTML)
     )
 
-    dp = Dispatcher()
+    # Kino yuklash jarayoni uchun FSM xotirasi
+    dp = Dispatcher(storage=MemoryStorage())
 
     # Routerlar tartibi muhim!
     dp.include_router(admin_router)
