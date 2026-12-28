@@ -23,6 +23,11 @@ class AddMovieState(StatesGroup):
     video = State()
     code = State()
     title = State()
+    year = State()
+    genre = State()
+    language = State()
+    quality = State()
+    category = State()
     description = State()
 
 
@@ -30,8 +35,12 @@ class BulkMovieState(StatesGroup):
     video = State()
     code = State()
     title = State()
+    year = State()
+    genre = State()
+    language = State()
+    quality = State()
+    category = State()
     description = State()
-
 
 class DeleteMovieState(StatesGroup):
     code = State()
