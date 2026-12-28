@@ -7,14 +7,14 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import (
     Message,
-    CallbackQuery,
-    InlineKeyboardMarkup,
-    InlineKeyboardButton,
+    ReplyKeyboardMarkup,
+    KeyboardButton,
     FSInputFile
 )
 
 from config import ADMIN_IDS, DATABASE_PATH
 from database import execute, fetchall, fetchone
+from keyboards import main_menu
 
 router = Router()
 
@@ -24,122 +24,152 @@ def is_admin(user_id):
 
 
 def admin_menu():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="📊 Statistika", callback_data="admin:stats"),
-            InlineKeyboardButton(text="🎬 Kinolar", callback_data="admin:movies")
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(text="📊 Statistika"),
+                KeyboardButton(text="🎬 Kinolar")
+            ],
+            [
+                KeyboardButton(text="👥 Foydalanuvchilar"),
+                KeyboardButton(text="📩 So‘rovlar")
+            ],
+            [
+                KeyboardButton(text="➕ Kino qo‘shish"),
+                KeyboardButton(text="📢 Xabar yuborish")
+            ],
+            [
+                KeyboardButton(text="👑 Premium boshqaruvi"),
+                KeyboardButton(text="💾 Baza nusxasi")
+            ],
+            [
+                KeyboardButton(text="🏠 Bosh menyu")
+            ]
         ],
-        [
-            InlineKeyboardButton(text="👥 Foydalanuvchilar", callback_data="admin:users"),
-            InlineKeyboardButton(text="📩 So‘rovlar", callback_data="admin:requests")
-        ],
-        [
-            InlineKeyboardButton(text="➕ Kino qo‘shish", callback_data="admin:add"),
-            InlineKeyboardButton(text="📢 Xabar yuborish", callback_data="admin:broadcast")
-        ],
-        [
-            InlineKeyboardButton(text="👑 Premium boshqaruvi", callback_data="admin:premium"),
-            InlineKeyboardButton(text="💾 Baza nusxasi", callback_data="admin:backup")
-        ]
-    ])
+        resize_keyboard=True
+    )
 
 
 @router.message(Command("admin"))
 async def admin_help(message: Message):
     if not is_admin(message.from_user.id):
-        return
+        return await message.answer("⛔ Sizda admin ruxsati yo‘q.")
 
     await message.answer(
         "👑 <b>KINOLARR VIP — ADMIN PANEL</b>\n\n"
-        "Kerakli bo‘limni tanlang:",
+        "Kerakli bo‘limni pastdagi tugmalardan tanlang.",
         reply_markup=admin_menu()
     )
 
 
-@router.callback_query(F.data.startswith("admin:"))
-async def admin_buttons(call: CallbackQuery):
-    if not is_admin(call.from_user.id):
-        return await call.answer("Sizda ruxsat yo‘q!", show_alert=True)
+ADMIN_BUTTONS = [
+    "📊 Statistika",
+    "🎬 Kinolar",
+    "👥 Foydalanuvchilar",
+    "📩 So‘rovlar",
+    "➕ Kino qo‘shish",
+    "📢 Xabar yuborish",
+    "👑 Premium boshqaruvi",
+    "💾 Baza nusxasi",
+    "🏠 Bosh menyu"
+]
 
-    action = call.data.split(":")[1]
 
-    if action == "stats":
+@router.message(F.text.in_(ADMIN_BUTTONS))
+async def admin_buttons(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+
+    action = message.text
+
+    if action == "📊 Statistika":
         users = await fetchone("SELECT COUNT(*) AS n FROM users")
         movies = await fetchone("SELECT COUNT(*) AS n FROM movies")
         today = await fetchone(
             "SELECT COUNT(*) AS n FROM users WHERE date(joined_at)=date('now')"
         )
-        await call.message.answer(
+
+        await message.answer(
             "📊 <b>BOT STATISTIKASI</b>\n\n"
             f"👥 Jami foydalanuvchilar: {users['n']}\n"
             f"🆕 Bugun qo‘shilganlar: {today['n']}\n"
             f"🎬 Jami kinolar: {movies['n']}"
         )
 
-    elif action == "movies":
+    elif action == "🎬 Kinolar":
         movies = await fetchall(
             "SELECT code, title, year FROM movies ORDER BY id DESC LIMIT 10"
         )
-        if not movies:
-            await call.message.answer("Hozircha kinolar mavjud emas.")
-        else:
-            text = "🎬 <b>OXIRGI 10 TA KINO</b>\n\n"
-            for movie in movies:
-                text += (
-                    f"🔹 {movie['title']} ({movie.get('year') or '—'})\n"
-                    f"Kod: <code>{movie['code']}</code>\n\n"
-                )
-            await call.message.answer(text)
 
-    elif action == "users":
+        if not movies:
+            return await message.answer("Hozircha kinolar mavjud emas.")
+
+        result = "🎬 <b>OXIRGI 10 TA KINO</b>\n\n"
+
+        for movie in movies:
+            result += (
+                f"🔹 {movie['title']} ({movie.get('year') or '—'})\n"
+                f"🔢 Kod: <code>{movie['code']}</code>\n\n"
+            )
+
+        await message.answer(result)
+
+    elif action == "👥 Foydalanuvchilar":
         users = await fetchall(
             "SELECT user_id, full_name, username FROM users "
             "ORDER BY joined_at DESC LIMIT 10"
         )
-        if not users:
-            await call.message.answer("Foydalanuvchilar mavjud emas.")
-        else:
-            text = "👥 <b>OXIRGI 10 TA FOYDALANUVCHI</b>\n\n"
-            for user in users:
-                text += (
-                    f"👤 {user['full_name'] or 'Nomsiz'}\n"
-                    f"ID: <code>{user['user_id']}</code>\n\n"
-                )
-            await call.message.answer(text)
 
-    elif action == "requests":
+        if not users:
+            return await message.answer("Foydalanuvchilar mavjud emas.")
+
+        result = "👥 <b>OXIRGI 10 TA FOYDALANUVCHI</b>\n\n"
+
+        for user in users:
+            result += (
+                f"👤 {user['full_name'] or 'Nomsiz'}\n"
+                f"🆔 ID: <code>{user['user_id']}</code>\n\n"
+            )
+
+        await message.answer(result)
+
+    elif action == "📩 So‘rovlar":
         requests = await fetchall(
             "SELECT user_id, request, created_at FROM requests "
             "ORDER BY id DESC LIMIT 10"
         )
-        if not requests:
-            await call.message.answer("📭 Hozircha kino so‘rovlari yo‘q.")
-        else:
-            text = "📩 <b>OXIRGI KINO SO‘ROVLARI</b>\n\n"
-            for item in requests:
-                text += (
-                    f"🎬 {item['request']}\n"
-                    f"👤 ID: <code>{item['user_id']}</code>\n"
-                    f"🕒 {item['created_at']}\n\n"
-                )
-            await call.message.answer(text)
 
-    elif action == "add":
-        await call.message.answer(
+        if not requests:
+            return await message.answer("📭 Hozircha kino so‘rovlari yo‘q.")
+
+        result = "📩 <b>OXIRGI KINO SO‘ROVLARI</b>\n\n"
+
+        for item in requests:
+            result += (
+                f"🎬 {item['request']}\n"
+                f"👤 ID: <code>{item['user_id']}</code>\n"
+                f"🕒 {item['created_at']}\n\n"
+            )
+
+        await message.answer(result)
+
+    elif action == "➕ Kino qo‘shish":
+        await message.answer(
             "➕ <b>KINO QO‘SHISH</b>\n\n"
             "Quyidagi formatdan foydalaning:\n\n"
             "<code>/addmovie kod | nom | yil | janr | til | sifat | "
             "kategoriya | poster_url | tavsif | video_file_id</code>"
         )
 
-    elif action == "broadcast":
-        await call.message.answer(
-            "📢 Xabar yuborish:\n\n"
+    elif action == "📢 Xabar yuborish":
+        await message.answer(
+            "📢 <b>BARCHA FOYDALANUVCHILARGA XABAR</b>\n\n"
+            "Format:\n"
             "<code>/broadcast Xabaringiz</code>"
         )
 
-    elif action == "premium":
-        await call.message.answer(
+    elif action == "👑 Premium boshqaruvi":
+        await message.answer(
             "👑 <b>PREMIUM BOSHQARUVI</b>\n\n"
             "Premium berish:\n"
             "<code>/premium user_id kun</code>\n\n"
@@ -147,13 +177,17 @@ async def admin_buttons(call: CallbackQuery):
             "<code>/unpremium user_id</code>"
         )
 
-    elif action == "backup":
-        await call.message.answer(
-            "💾 Baza nusxasini olish uchun:\n"
+    elif action == "💾 Baza nusxasi":
+        await message.answer(
+            "💾 Baza nusxasini olish:\n"
             "<code>/exportdb</code>"
         )
 
-    await call.answer()
+    elif action == "🏠 Bosh menyu":
+        await message.answer(
+            "🏠 Asosiy menyu",
+            reply_markup=main_menu()
+        )
 
 
 @router.message(Command("addmovie"))
@@ -231,7 +265,7 @@ async def stats(message: Message):
     )
 
     await message.answer(
-        f"📊 <b>STATISTIKA</b>\n\n"
+        "📊 <b>STATISTIKA</b>\n\n"
         f"👥 Foydalanuvchilar: {users['n']}\n"
         f"🆕 Bugun qo‘shilgan: {today['n']}\n"
         f"🎬 Kinolar: {movies['n']}"
