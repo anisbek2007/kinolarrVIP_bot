@@ -1,21 +1,14 @@
 
-from datetime import datetime
-import os
-import json
-import csv
-import io
-
 from aiogram import Router, F
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     Message, CallbackQuery, InlineKeyboardMarkup,
-    InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton,
-    FSInputFile
+    InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton
 )
 
-from config import ADMIN_IDS, DATABASE_PATH
+from config import ADMIN_IDS
 from database import execute, fetchall, fetchone
 from keyboards import main_menu, admin_menu, movies_menu, cancel_menu
 
@@ -58,26 +51,24 @@ def is_admin(user_id):
     return user_id in ADMIN_IDS
 
 
-def visibility_keyboard(prefix="visibility"):
+def movie_visibility(value):
+    return "👑 Premium" if value else "🌍 Ommaviy"
+
+
+def visibility_keyboard(prefix):
     return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(
-                text="🌍 Ommaviy kino",
-                callback_data=f"{prefix}:all"
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                text="👑 Premium kino",
-                callback_data=f"{prefix}:premium"
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                text="❌ Bekor qilish",
-                callback_data=f"{prefix}:cancel"
-            )
-        ]
+        [InlineKeyboardButton(
+            text="🌍 Ommaviy kino",
+            callback_data=f"{prefix}:all"
+        )],
+        [InlineKeyboardButton(
+            text="👑 Premium kino",
+            callback_data=f"{prefix}:premium"
+        )],
+        [InlineKeyboardButton(
+            text="❌ Bekor qilish",
+            callback_data=f"{prefix}:cancel"
+        )]
     ])
 
 
@@ -94,31 +85,50 @@ def bulk_keyboard():
 def edit_fields_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="🎬 Nomi", callback_data="edit_field:title"),
-            InlineKeyboardButton(text="📝 Tavsifi", callback_data="edit_field:description")
+            InlineKeyboardButton(
+                text="🎬 Nomi",
+                callback_data="edit_field:title"
+            ),
+            InlineKeyboardButton(
+                text="📝 Tavsifi",
+                callback_data="edit_field:description"
+            )
         ],
         [
-            InlineKeyboardButton(text="📅 Yili", callback_data="edit_field:year"),
-            InlineKeyboardButton(text="🎭 Janri", callback_data="edit_field:genre")
+            InlineKeyboardButton(
+                text="📅 Yili",
+                callback_data="edit_field:year"
+            ),
+            InlineKeyboardButton(
+                text="🎭 Janri",
+                callback_data="edit_field:genre"
+            )
         ],
         [
-            InlineKeyboardButton(text="🌐 Tili", callback_data="edit_field:language"),
-            InlineKeyboardButton(text="🎞 Sifati", callback_data="edit_field:quality")
+            InlineKeyboardButton(
+                text="🌐 Tili",
+                callback_data="edit_field:language"
+            ),
+            InlineKeyboardButton(
+                text="🎞 Sifati",
+                callback_data="edit_field:quality"
+            )
         ],
         [
-            InlineKeyboardButton(text="📂 Kategoriyasi", callback_data="edit_field:category")
+            InlineKeyboardButton(
+                text="📂 Kategoriyasi",
+                callback_data="edit_field:category"
+            )
         ]
     ])
-
-
-def movie_visibility(value):
-    return "👑 Premium" if value else "🌍 Ommaviy"
 
 
 async def save_movie(data, is_premium):
     await execute(
         """
-        INSERT INTO movies(code, title, description, file_id, is_premium)
+        INSERT INTO movies(
+            code, title, description, file_id, is_premium
+        )
         VALUES(?,?,?,?,?)
         """,
         (
@@ -136,16 +146,13 @@ async def show_movies(message, page=0, filter_type="all"):
     offset = page * limit
 
     where = ""
-    params = []
-
     if filter_type == "premium":
         where = "WHERE is_premium=1"
     elif filter_type == "public":
         where = "WHERE is_premium=0"
 
     count_row = await fetchone(
-        f"SELECT COUNT(*) AS total FROM movies {where}",
-        tuple(params)
+        f"SELECT COUNT(*) AS total FROM movies {where}"
     )
     total = count_row["total"] if count_row else 0
 
@@ -160,9 +167,15 @@ async def show_movies(message, page=0, filter_type="all"):
     )
 
     if not rows:
-        return await message.answer("📭 Bu bo‘limda kinolar mavjud emas.")
+        return await message.answer(
+            "📭 Bu bo‘limda kinolar mavjud emas."
+        )
 
-    text = f"📋 <b>Kinolar ro‘yxati</b>\nSahifa: {page + 1}\nJami: {total}\n\n"
+    text = (
+        "📋 <b>Kinolar ro‘yxati</b>\n"
+        f"📄 Sahifa: {page + 1}\n"
+        f"🎬 Jami: {total}\n\n"
+    )
 
     buttons = []
 
@@ -177,7 +190,9 @@ async def show_movies(message, page=0, filter_type="all"):
             buttons.append([
                 InlineKeyboardButton(
                     text=f"🔁 {movie['code']} — turini almashtirish",
-                    callback_data=f"movie_toggle:{movie['id']}:{page}:{filter_type}"
+                    callback_data=(
+                        f"movie_toggle:{movie['id']}:{page}:{filter_type}"
+                    )
                 )
             ])
 
@@ -202,13 +217,134 @@ async def show_movies(message, page=0, filter_type="all"):
     if navigation:
         buttons.append(navigation)
 
-    markup = InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None
+    markup = (
+        InlineKeyboardMarkup(inline_keyboard=buttons)
+        if buttons else None
+    )
 
     await message.answer(text, reply_markup=markup)
 
 
+async def render_movie_list(call, page, filter_type):
+    limit = 10
+    page = max(0, page)
+
+    if filter_type == "premium":
+        where = "WHERE is_premium=1"
+    elif filter_type == "public":
+        where = "WHERE is_premium=0"
+    else:
+        where = ""
+
+    count_row = await fetchone(
+        f"SELECT COUNT(*) AS total FROM movies {where}"
+    )
+    total = count_row["total"] if count_row else 0
+
+    if page * limit >= total and page > 0:
+        page = max(0, (total - 1) // limit)
+
+    rows = await fetchall(
+        f"""
+        SELECT id, code, title, is_premium
+        FROM movies {where}
+        ORDER BY id DESC
+        LIMIT ? OFFSET ?
+        """,
+        (limit, page * limit)
+    )
+
+    if not rows:
+        return await call.message.edit_text(
+            "📭 Bu bo‘limda kinolar mavjud emas."
+        )
+
+    text = (
+        "📋 <b>Kinolar ro‘yxati</b>\n"
+        f"📄 Sahifa: {page + 1}\n"
+        f"🎬 Jami: {total}\n\n"
+    )
+
+    buttons = []
+
+    for movie in rows:
+        text += (
+            f"🎬 <b>{movie['title']}</b>\n"
+            f"🔢 Kod: <code>{movie['code']}</code>\n"
+            f"{movie_visibility(movie['is_premium'])}\n\n"
+        )
+
+        if filter_type != "all":
+            buttons.append([
+                InlineKeyboardButton(
+                    text=f"🔁 {movie['code']} — turini almashtirish",
+                    callback_data=(
+                        f"movie_toggle:{movie['id']}:{page}:{filter_type}"
+                    )
+                )
+            ])
+
+    navigation = []
+
+    if page > 0:
+        navigation.append(
+            InlineKeyboardButton(
+                text="⬅️ Oldingi",
+                callback_data=f"movie_list:{page - 1}:{filter_type}"
+            )
+        )
+
+    if (page + 1) * limit < total:
+        navigation.append(
+            InlineKeyboardButton(
+                text="Keyingi ➡️",
+                callback_data=f"movie_list:{page + 1}:{filter_type}"
+            )
+        )
+
+    if navigation:
+        buttons.append(navigation)
+
+    markup = (
+        InlineKeyboardMarkup(inline_keyboard=buttons)
+        if buttons else None
+    )
+
+    await call.message.edit_text(text, reply_markup=markup)
+
+
 # =========================
-# ADMIN BOSHLANG‘ICH PANELI
+# BEKOR QILISH
+# =========================
+
+@router.message(F.text == "❌ Bekor qilish")
+async def cancel_by_button(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    await state.clear()
+
+    await message.answer(
+        "❌ Amal bekor qilindi.",
+        reply_markup=movies_menu()
+    )
+
+
+@router.message(Command("cancel"))
+async def cancel_command(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    await state.clear()
+
+    await message.answer(
+        "❌ Amal bekor qilindi.",
+        reply_markup=movies_menu()
+    )
+
+
+# =========================
+# ADMIN PANELI
 # =========================
 
 @router.message(Command("admin"))
@@ -258,10 +394,10 @@ async def movies_section(message: Message):
 
 
 # =========================
-# ADMIN MENYUSI
+# ADMIN BO‘LIMLARI
 # =========================
 
-@router.message(StateFilter(None), F.text.in_({
+ADMIN_BUTTONS = {
     "📊 Statistika",
     "🔐 Kanallar",
     "📨 Xabar yuborish",
@@ -270,15 +406,24 @@ async def movies_section(message: Message):
     "🎨 Dizayn",
     "⚙️ Sozlamalar",
     "✉️ Kino so‘rovlari"
-}))
+}
+
+
+@router.message(StateFilter(None), F.text.in_(ADMIN_BUTTONS))
 async def admin_sections(message: Message):
     if not is_admin(message.from_user.id):
         return
 
     if message.text == "📊 Statistika":
-        users = await fetchone("SELECT COUNT(*) AS n FROM users")
-        movies = await fetchone("SELECT COUNT(*) AS n FROM movies")
-        requests = await fetchone("SELECT COUNT(*) AS n FROM requests")
+        users = await fetchone(
+            "SELECT COUNT(*) AS n FROM users"
+        )
+        movies = await fetchone(
+            "SELECT COUNT(*) AS n FROM movies"
+        )
+        requests = await fetchone(
+            "SELECT COUNT(*) AS n FROM requests"
+        )
 
         await message.answer(
             "📊 <b>BOT STATISTIKASI</b>\n\n"
@@ -293,7 +438,9 @@ async def admin_sections(message: Message):
         )
 
         if not rows:
-            return await message.answer("📭 Hozircha so‘rovlar mavjud emas.")
+            return await message.answer(
+                "📭 Hozircha so‘rovlar mavjud emas."
+            )
 
         text = "📩 <b>Oxirgi kino so‘rovlari</b>\n\n"
 
@@ -308,12 +455,18 @@ async def admin_sections(message: Message):
 
     elif message.text == "👥 Foydalanuvchilar":
         rows = await fetchall(
-            "SELECT user_id, full_name, username FROM users "
-            "ORDER BY joined_at DESC LIMIT 30"
+            """
+            SELECT user_id, full_name, username
+            FROM users
+            ORDER BY joined_at DESC
+            LIMIT 30
+            """
         )
 
         if not rows:
-            return await message.answer("Foydalanuvchilar mavjud emas.")
+            return await message.answer(
+                "Foydalanuvchilar mavjud emas."
+            )
 
         text = "👥 <b>Oxirgi foydalanuvchilar</b>\n\n"
 
@@ -327,12 +480,12 @@ async def admin_sections(message: Message):
 
     else:
         await message.answer(
-            "Bu bo‘limning keyingi bosqichida sozlamalari qo‘shiladi."
+            "Bu bo‘limning sozlamalari keyingi bosqichda qo‘shiladi."
         )
 
 
 # =========================
-# KINO BO‘LIMI TUGMALARI
+# KINO MENYUSI
 # =========================
 
 MOVIE_BUTTONS = {
@@ -356,6 +509,7 @@ async def movie_menu_buttons(message: Message, state: FSMContext):
 
     if text == "📥 Kino yuklash":
         await state.set_state(AddMovieState.video)
+
         await message.answer(
             "📥 <b>Yangi kino yuklash</b>\n\n"
             "Kino videosini yuboring.",
@@ -365,15 +519,16 @@ async def movie_menu_buttons(message: Message, state: FSMContext):
     elif text == "📦 Ko‘p kino yuklash":
         await state.update_data(saved_count=0)
         await state.set_state(BulkMovieState.video)
+
         await message.answer(
             "📦 <b>Ko‘p kino yuklash</b>\n\n"
-            "Birinchi kino videosini yuboring.\n"
-            "Har bir kino uchun kod, nom va tavsif kiritasiz.",
+            "Birinchi kino videosini yuboring.",
             reply_markup=bulk_keyboard()
         )
 
     elif text == "📝 Kino tahrirlash":
         await state.set_state(EditMovieState.code)
+
         await message.answer(
             "📝 Tahrirlamoqchi bo‘lgan kinoning kodini yuboring.",
             reply_markup=cancel_menu()
@@ -381,6 +536,7 @@ async def movie_menu_buttons(message: Message, state: FSMContext):
 
     elif text == "🗑 Kino o‘chirish":
         await state.set_state(DeleteMovieState.code)
+
         await message.answer(
             "🗑 O‘chiriladigan kinoning kodini yuboring.",
             reply_markup=cancel_menu()
@@ -396,21 +552,89 @@ async def movie_menu_buttons(message: Message, state: FSMContext):
         await show_movies(message, 0, "public")
 
     elif text == "🎨 Kino uslubi":
+        setting = await fetchone(
+            "SELECT value FROM settings WHERE key=?",
+            ("movie_style",)
+        )
+
+        current = setting["value"] if setting else "detailed"
+
+        markup = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="📋 Batafsil ko‘rinish",
+                    callback_data="set_movie_style:detailed"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📄 Ixcham ko‘rinish",
+                    callback_data="set_movie_style:compact"
+                )
+            ]
+        ])
+
         await message.answer(
-            "🎨 <b>Kino kartochkasi uslubi</b>\n\n"
-            "Hozircha standart ko‘rinish ishlatilmoqda.\n"
-            "Keyingi bosqichda bu sozlama foydalanuvchi menyusiga ulanadi."
+            "🎨 <b>KINO KARTOCHKASI USLUBI</b>\n\n"
+            f"Joriy uslub: "
+            f"{'📋 Batafsil' if current == 'detailed' else '📄 Ixcham'}\n\n"
+            "Kerakli ko‘rinishni tanlang:",
+            reply_markup=markup
         )
 
 
 # =========================
-# BIR DONA KINO YUKLASH
+# KINO USLUBINI SAQLASH
+# =========================
+
+@router.callback_query(F.data.startswith("set_movie_style:"))
+async def set_movie_style(call: CallbackQuery):
+    if not is_admin(call.from_user.id):
+        return await call.answer(
+            "Ruxsat yo‘q",
+            show_alert=True
+        )
+
+    style = call.data.split(":")[1]
+
+    if style not in ("detailed", "compact"):
+        return await call.answer(
+            "Noto‘g‘ri uslub.",
+            show_alert=True
+        )
+
+    await execute(
+        """
+        INSERT INTO settings(key, value)
+        VALUES(?, ?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value
+        """,
+        ("movie_style", style)
+    )
+
+    name = (
+        "📋 Batafsil ko‘rinish"
+        if style == "detailed"
+        else "📄 Ixcham ko‘rinish"
+    )
+
+    await call.message.edit_text(
+        "✅ <b>Kino uslubi saqlandi!</b>\n\n"
+        f"Tanlangan uslub: {name}"
+    )
+
+    await call.answer("Uslub saqlandi!")
+
+
+# =========================
+# BITTA KINO YUKLASH
 # =========================
 
 @router.message(AddMovieState.video, F.video)
 async def add_video(message: Message, state: FSMContext):
     await state.update_data(file_id=message.video.file_id)
     await state.set_state(AddMovieState.code)
+
     await message.answer("🔢 Kino uchun raqamli kod yuboring.")
 
 
@@ -419,14 +643,23 @@ async def add_code(message: Message, state: FSMContext):
     code = message.text.strip()
 
     if not code.isdigit():
-        return await message.answer("❗ Kod faqat raqamlardan iborat bo‘lishi kerak.")
+        return await message.answer(
+            "❗ Kod faqat raqamlardan iborat bo‘lishi kerak."
+        )
 
-    exists = await fetchone("SELECT id FROM movies WHERE code=?", (code,))
+    exists = await fetchone(
+        "SELECT id FROM movies WHERE code=?",
+        (code,)
+    )
+
     if exists:
-        return await message.answer("❗ Bu kod band. Boshqa kod yuboring.")
+        return await message.answer(
+            "❗ Bu kod band. Boshqa kod yuboring."
+        )
 
     await state.update_data(code=code)
     await state.set_state(AddMovieState.title)
+
     await message.answer("🎬 Kino nomini yuboring.")
 
 
@@ -435,10 +668,13 @@ async def add_title(message: Message, state: FSMContext):
     title = message.text.strip()
 
     if not title:
-        return await message.answer("Kino nomi bo‘sh bo‘lmasligi kerak.")
+        return await message.answer(
+            "Kino nomi bo‘sh bo‘lmasligi kerak."
+        )
 
     await state.update_data(title=title)
     await state.set_state(AddMovieState.description)
+
     await message.answer("📝 Kino tavsifini yuboring.")
 
 
@@ -461,11 +697,25 @@ async def add_visibility(call: CallbackQuery, state: FSMContext):
 
     if choice == "cancel":
         await state.clear()
-        await call.message.answer("Yuklash bekor qilindi.", reply_markup=movies_menu())
+        await call.message.answer(
+            "Yuklash bekor qilindi.",
+            reply_markup=movies_menu()
+        )
         return await call.answer()
 
+    if choice not in ("all", "premium"):
+        return await call.answer("Noto‘g‘ri tanlov.", show_alert=True)
+
     data = await state.get_data()
-    await save_movie(data, 1 if choice == "premium" else 0)
+
+    try:
+        await save_movie(data, 1 if choice == "premium" else 0)
+    except Exception:
+        return await call.answer(
+            "Kino saqlanmadi. Kodni tekshiring.",
+            show_alert=True
+        )
+
     await state.clear()
 
     await call.message.answer(
@@ -475,6 +725,7 @@ async def add_visibility(call: CallbackQuery, state: FSMContext):
         f"Holati: {movie_visibility(choice == 'premium')}",
         reply_markup=movies_menu()
     )
+
     await call.answer("Saqlandi!")
 
 
@@ -482,7 +733,10 @@ async def add_visibility(call: CallbackQuery, state: FSMContext):
 # KO‘P KINO YUKLASH
 # =========================
 
-@router.message(BulkMovieState.video, F.text == "⏹ Yuklashni yakunlash")
+@router.message(
+    BulkMovieState.video,
+    F.text == "⏹ Yuklashni yakunlash"
+)
 async def finish_bulk(message: Message, state: FSMContext):
     data = await state.get_data()
     count = data.get("saved_count", 0)
@@ -490,7 +744,7 @@ async def finish_bulk(message: Message, state: FSMContext):
     await state.clear()
 
     await message.answer(
-        f"✅ <b>Ko‘p kino yuklash yakunlandi!</b>\n\n"
+        "✅ <b>Ko‘p kino yuklash yakunlandi!</b>\n\n"
         f"📦 Saqlangan kinolar: {count} ta",
         reply_markup=movies_menu()
     )
@@ -500,7 +754,10 @@ async def finish_bulk(message: Message, state: FSMContext):
 async def bulk_video(message: Message, state: FSMContext):
     await state.update_data(file_id=message.video.file_id)
     await state.set_state(BulkMovieState.code)
-    await message.answer("🔢 Ushbu kinoning raqamli kodini yuboring.")
+
+    await message.answer(
+        "🔢 Ushbu kinoning raqamli kodini yuboring."
+    )
 
 
 @router.message(BulkMovieState.code, F.text)
@@ -508,14 +765,23 @@ async def bulk_code(message: Message, state: FSMContext):
     code = message.text.strip()
 
     if not code.isdigit():
-        return await message.answer("Kod faqat raqam bo‘lishi kerak.")
+        return await message.answer(
+            "Kod faqat raqam bo‘lishi kerak."
+        )
 
-    exists = await fetchone("SELECT id FROM movies WHERE code=?", (code,))
+    exists = await fetchone(
+        "SELECT id FROM movies WHERE code=?",
+        (code,)
+    )
+
     if exists:
-        return await message.answer("Bu kod band. Boshqa kod yuboring.")
+        return await message.answer(
+            "Bu kod band. Boshqa kod yuboring."
+        )
 
     await state.update_data(code=code)
     await state.set_state(BulkMovieState.title)
+
     await message.answer("🎬 Kino nomini yuboring.")
 
 
@@ -528,6 +794,7 @@ async def bulk_title(message: Message, state: FSMContext):
 
     await state.update_data(title=title)
     await state.set_state(BulkMovieState.description)
+
     await message.answer("📝 Kino tavsifini yuboring.")
 
 
@@ -556,10 +823,21 @@ async def bulk_visibility(call: CallbackQuery, state: FSMContext):
         )
         return await call.answer()
 
+    if choice not in ("all", "premium"):
+        return await call.answer("Noto‘g‘ri tanlov.", show_alert=True)
+
     data = await state.get_data()
-    await save_movie(data, 1 if choice == "premium" else 0)
+
+    try:
+        await save_movie(data, 1 if choice == "premium" else 0)
+    except Exception:
+        return await call.answer(
+            "Kino saqlanmadi. Kodni tekshiring.",
+            show_alert=True
+        )
 
     count = data.get("saved_count", 0) + 1
+
     await state.update_data(saved_count=count)
     await state.set_state(BulkMovieState.video)
 
@@ -569,6 +847,7 @@ async def bulk_visibility(call: CallbackQuery, state: FSMContext):
         "Keyingi kino videosini yuboring yoki yuklashni yakunlang.",
         reply_markup=bulk_keyboard()
     )
+
     await call.answer("Kino saqlandi!")
 
 
@@ -586,9 +865,14 @@ async def edit_find_movie(message: Message, state: FSMContext):
     )
 
     if not movie:
-        return await message.answer("❌ Bu kod bilan kino topilmadi.")
+        return await message.answer(
+            "❌ Bu kod bilan kino topilmadi."
+        )
 
-    await state.update_data(movie_id=movie["id"], code=code)
+    await state.update_data(
+        movie_id=movie["id"],
+        code=code
+    )
     await state.set_state(EditMovieState.field)
 
     await message.answer(
@@ -617,32 +901,49 @@ async def edit_choose_field(call: CallbackQuery, state: FSMContext):
     }
 
     if field not in allowed:
-        return await call.answer("Noto‘g‘ri maydon.", show_alert=True)
+        return await call.answer(
+            "Noto‘g‘ri maydon.",
+            show_alert=True
+        )
 
     await state.update_data(edit_field=field)
     await state.set_state(EditMovieState.value)
 
     await call.message.answer(
-        f"Yangi {allowed[field]} yuboring.\n"
-        "Maydonni bo‘sh qoldirish uchun — yuborish mumkin emas; "
-        "qiymat kiriting."
+        f"Yangi {allowed[field]} yuboring.\n\n"
+        "Yilni raqam bilan kiriting."
     )
+
     await call.answer()
 
 
 @router.message(EditMovieState.value, F.text)
 async def edit_save_value(message: Message, state: FSMContext):
     data = await state.get_data()
-    field = data["edit_field"]
+    field = data.get("edit_field")
     value = message.text.strip()
 
     if field == "title" and not value:
-        return await message.answer("Kino nomi bo‘sh bo‘lmasligi kerak.")
+        return await message.answer(
+            "Kino nomi bo‘sh bo‘lmasligi kerak."
+        )
 
     if field == "year":
         if not value.isdigit():
-            return await message.answer("Yilni raqam bilan kiriting.")
+            return await message.answer(
+                "Yilni raqam bilan kiriting."
+            )
         value = int(value)
+
+    allowed_fields = {
+        "title", "description", "year",
+        "genre", "language", "quality", "category"
+    }
+
+    if field not in allowed_fields:
+        return await message.answer(
+            "Tahrirlash maydoni noto‘g‘ri."
+        )
 
     await execute(
         f"UPDATE movies SET {field}=? WHERE id=?",
@@ -671,14 +972,22 @@ async def delete_find_movie(message: Message, state: FSMContext):
     )
 
     if not movie:
-        return await message.answer("❌ Bu kod bilan kino topilmadi.")
+        return await message.answer(
+            "❌ Bu kod bilan kino topilmadi."
+        )
 
-    await state.update_data(movie_id=movie["id"], code=code)
+    await state.update_data(movie_id=movie["id"])
 
     markup = InlineKeyboardMarkup(inline_keyboard=[
         [
-            InlineKeyboardButton(text="✅ Ha, o‘chirish", callback_data="delete_confirm:yes"),
-            InlineKeyboardButton(text="❌ Yo‘q", callback_data="delete_confirm:no")
+            InlineKeyboardButton(
+                text="✅ Ha, o‘chirish",
+                callback_data="delete_confirm:yes"
+            ),
+            InlineKeyboardButton(
+                text="❌ Yo‘q",
+                callback_data="delete_confirm:no"
+            )
         ]
     ])
 
@@ -699,15 +1008,27 @@ async def delete_confirm(call: CallbackQuery, state: FSMContext):
 
     if choice == "no":
         await state.clear()
-        await call.message.answer("O‘chirish bekor qilindi.", reply_markup=movies_menu())
+        await call.message.answer(
+            "O‘chirish bekor qilindi.",
+            reply_markup=movies_menu()
+        )
         return await call.answer()
+
+    if choice != "yes":
+        return await call.answer("Noto‘g‘ri tanlov.", show_alert=True)
 
     data = await state.get_data()
     movie_id = data.get("movie_id")
 
     if movie_id:
-        await execute("DELETE FROM favorites WHERE movie_id=?", (movie_id,))
-        await execute("DELETE FROM movies WHERE id=?", (movie_id,))
+        await execute(
+            "DELETE FROM favorites WHERE movie_id=?",
+            (movie_id,)
+        )
+        await execute(
+            "DELETE FROM movies WHERE id=?",
+            (movie_id,)
+        )
 
     await state.clear()
 
@@ -715,11 +1036,12 @@ async def delete_confirm(call: CallbackQuery, state: FSMContext):
         "✅ Kino o‘chirildi.",
         reply_markup=movies_menu()
     )
+
     await call.answer("O‘chirildi!")
 
 
 # =========================
-# KINO RO‘YXATI VA TURINI ALMASHTIRISH
+# KINO RO‘YXATI
 # =========================
 
 @router.callback_query(F.data.startswith("movie_list:"))
@@ -727,72 +1049,16 @@ async def movie_list_page(call: CallbackQuery):
     if not is_admin(call.from_user.id):
         return await call.answer("Ruxsat yo‘q", show_alert=True)
 
-    _, page, filter_type = call.data.split(":")
-    page = int(page)
+    try:
+        _, page, filter_type = call.data.split(":")
+        page = int(page)
+    except (ValueError, TypeError):
+        return await call.answer("Noto‘g‘ri sahifa.", show_alert=True)
 
-    limit = 10
-    offset = page * limit
+    if filter_type not in ("all", "premium", "public"):
+        return await call.answer("Noto‘g‘ri filtr.", show_alert=True)
 
-    where = ""
-    if filter_type == "premium":
-        where = "WHERE is_premium=1"
-    elif filter_type == "public":
-        where = "WHERE is_premium=0"
-
-    count_row = await fetchone(
-        f"SELECT COUNT(*) AS total FROM movies {where}"
-    )
-    total = count_row["total"] if count_row else 0
-
-    rows = await fetchall(
-        f"""
-        SELECT id, code, title, is_premium
-        FROM movies {where}
-        ORDER BY id DESC
-        LIMIT ? OFFSET ?
-        """,
-        (limit, offset)
-    )
-
-    if not rows:
-        await call.message.edit_text("📭 Bu bo‘limda kinolar qolmadi.")
-        return await call.answer()
-
-    text = f"📋 <b>Kinolar ro‘yxati</b>\nSahifa: {page + 1}\nJami: {total}\n\n"
-    buttons = []
-
-    for movie in rows:
-        text += (
-            f"🎬 <b>{movie['title']}</b>\n"
-            f"🔢 Kod: <code>{movie['code']}</code>\n"
-            f"{movie_visibility(movie['is_premium'])}\n\n"
-        )
-
-        if filter_type != "all":
-            buttons.append([
-                InlineKeyboardButton(
-                    text=f"🔁 {movie['code']} — turini almashtirish",
-                    callback_data=f"movie_toggle:{movie['id']}:{page}:{filter_type}"
-                )
-            ])
-
-    nav = []
-    if page > 0:
-        nav.append(InlineKeyboardButton(
-            text="⬅️ Oldingi",
-            callback_data=f"movie_list:{page - 1}:{filter_type}"
-        ))
-    if offset + limit < total:
-        nav.append(InlineKeyboardButton(
-            text="Keyingi ➡️",
-            callback_data=f"movie_list:{page + 1}:{filter_type}"
-        ))
-    if nav:
-        buttons.append(nav)
-
-    markup = InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else None
-
-    await call.message.edit_text(text, reply_markup=markup)
+    await render_movie_list(call, page, filter_type)
     await call.answer()
 
 
@@ -801,8 +1067,15 @@ async def movie_toggle(call: CallbackQuery):
     if not is_admin(call.from_user.id):
         return await call.answer("Ruxsat yo‘q", show_alert=True)
 
-    _, movie_id, page, filter_type = call.data.split(":")
-    movie_id = int(movie_id)
+    try:
+        _, movie_id, page, filter_type = call.data.split(":")
+        movie_id = int(movie_id)
+        page = int(page)
+    except (ValueError, TypeError):
+        return await call.answer("Noto‘g‘ri so‘rov.", show_alert=True)
+
+    if filter_type not in ("premium", "public"):
+        return await call.answer("Noto‘g‘ri filtr.", show_alert=True)
 
     movie = await fetchone(
         "SELECT is_premium FROM movies WHERE id=?",
@@ -810,7 +1083,10 @@ async def movie_toggle(call: CallbackQuery):
     )
 
     if not movie:
-        return await call.answer("Kino topilmadi.", show_alert=True)
+        return await call.answer(
+            "Kino topilmadi.",
+            show_alert=True
+        )
 
     new_value = 0 if movie["is_premium"] else 1
 
@@ -821,99 +1097,4 @@ async def movie_toggle(call: CallbackQuery):
 
     await call.answer("Kino turi o‘zgartirildi!")
 
-    # Ro‘yxatni yangilash
-    page = int(page)
-    limit = 10
-    offset = page * limit
-
-    where = "WHERE is_premium=1" if filter_type == "premium" else "WHERE is_premium=0"
-
-    count_row = await fetchone(f"SELECT COUNT(*) AS total FROM movies {where}")
-    total = count_row["total"] if count_row else 0
-
-    rows = await fetchall(
-        f"""
-        SELECT id, code, title, is_premium
-        FROM movies {where}
-        ORDER BY id DESC LIMIT ? OFFSET ?
-        """,
-        (limit, offset)
-    )
-
-    if not rows and page > 0:
-        page -= 1
-        offset = page * limit
-        rows = await fetchall(
-            f"""
-            SELECT id, code, title, is_premium
-            FROM movies {where}
-            ORDER BY id DESC LIMIT ? OFFSET ?
-            """,
-            (limit, offset)
-        )
-
-    if not rows:
-        return await call.message.edit_text("📭 Bu bo‘limda kinolar mavjud emas.")
-
-    text = f"📋 <b>Kinolar ro‘yxati</b>\nSahifa: {page + 1}\nJami: {total}\n\n"
-    buttons = []
-
-    for item in rows:
-        text += (
-            f"🎬 <b>{item['title']}</b>\n"
-            f"🔢 Kod: <code>{item['code']}</code>\n"
-            f"{movie_visibility(item['is_premium'])}\n\n"
-        )
-        buttons.append([
-            InlineKeyboardButton(
-                text=f"🔁 {item['code']} — turini almashtirish",
-                callback_data=f"movie_toggle:{item['id']}:{page}:{filter_type}"
-            )
-        ])
-
-    nav = []
-    if page > 0:
-        nav.append(InlineKeyboardButton(
-            text="⬅️ Oldingi",
-            callback_data=f"movie_list:{page - 1}:{filter_type}"
-        ))
-    if offset + limit < total:
-        nav.append(InlineKeyboardButton(
-            text="Keyingi ➡️",
-            callback_data=f"movie_list:{page + 1}:{filter_type}"
-        ))
-    if nav:
-        buttons.append(nav)
-
-    await call.message.edit_text(
-        text,
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons)
-    )
-
-
-# =========================
-# BEKOR QILISH
-# =========================
-
-@router.message(F.text == "❌ Bekor qilish")
-async def cancel_by_button(message: Message, state: FSMContext):
-    if not is_admin(message.from_user.id):
-        return
-
-    await state.clear()
-    await message.answer(
-        "❌ Amal bekor qilindi.",
-        reply_markup=movies_menu()
-    )
-
-
-@router.message(Command("cancel"))
-async def cancel_command(message: Message, state: FSMContext):
-    if not is_admin(message.from_user.id):
-        return
-
-    await state.clear()
-    await message.answer(
-        "❌ Amal bekor qilindi.",
-        reply_markup=movies_menu()
-    )
+    await render_movie_list(call, page, filter_type)
