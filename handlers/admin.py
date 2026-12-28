@@ -81,10 +81,10 @@ def visibility_keyboard(prefix):
     ])
 
 
-def bulk_keyboard():
+def skip_keyboard(prefix):
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="⏹ Yuklashni yakunlash")],
+            [KeyboardButton(text="⏭ O‘tkazib yuborish")],
             [KeyboardButton(text="❌ Bekor qilish")]
         ],
         resize_keyboard=True
