@@ -5,8 +5,7 @@ from aiogram.types import Message
 
 from config import ADMIN_IDS
 from database import register_user, fetchone
-from keyboards import main_menu
-from handlers.admin import admin_menu
+from keyboards import main_menu, admin_menu
 
 router = Router()
 
