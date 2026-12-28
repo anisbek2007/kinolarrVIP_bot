@@ -11,8 +11,6 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     Message,
     CallbackQuery,
-    ReplyKeyboardMarkup,
-    KeyboardButton,
     InlineKeyboardMarkup,
     InlineKeyboardButton,
     FSInputFile
@@ -20,13 +18,13 @@ from aiogram.types import (
 
 from config import ADMIN_IDS, DATABASE_PATH
 from database import execute, fetchall, fetchone
-from keyboards import main_menu
+from keyboards import main_menu, admin_menu, movies_menu, cancel_menu
 
 router = Router()
 
 
 # =====================================
-# 👑 ADMIN VA KINO YUKLASH HOLATLARI
+# ADMIN HOLATLARI
 # =====================================
 
 def is_admin(user_id):
@@ -41,36 +39,13 @@ class AddMovieState(StatesGroup):
     visibility = State()
 
 
-# =====================================
-# 💎 PREMIUM ADMIN PANEL
-# =====================================
+class DeleteMovieState(StatesGroup):
+    code = State()
 
-def admin_menu():
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [
-                KeyboardButton(text="📊 Statistika"),
-                KeyboardButton(text="🎬 Kinolar")
-            ],
-            [
-                KeyboardButton(text="👥 Foydalanuvchilar"),
-                KeyboardButton(text="📩 So‘rovlar")
-            ],
-            [
-                KeyboardButton(text="➕ Kino qo‘shish"),
-                KeyboardButton(text="📢 Xabar yuborish")
-            ],
-            [
-                KeyboardButton(text="👑 Premium boshqaruvi"),
-                KeyboardButton(text="💾 Baza nusxasi")
-            ],
-            [
-                KeyboardButton(text="🏠 Bosh menyu")
-            ]
-        ],
-        resize_keyboard=True
-    )
 
+# =====================================
+# KINO KO'RINISHINI TANLASH
+# =====================================
 
 def movie_visibility_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -95,12 +70,8 @@ def movie_visibility_keyboard():
     ])
 
 
-def upload_cancel_text():
-    return "\n\n❌ Bekor qilish: /cancel"
-
-
 # =====================================
-# 👑 ADMIN PANEL
+# ADMIN PANEL
 # =====================================
 
 @router.message(Command("admin"))
@@ -109,26 +80,25 @@ async def admin_help(message: Message):
         return await message.answer("⛔ Sizda admin ruxsati yo‘q.")
 
     await message.answer(
-        "👑 <b>KINOLARR VIP</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n"
-        "💎 <b>PREMIUM ADMIN PANEL</b>\n\n"
+        "👑 <b>KINOLARR VIP — ADMIN PANEL</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n\n"
         "Assalomu alaykum, administrator!\n"
-        "Boshqaruv bo‘limini tanlang.\n"
-        "━━━━━━━━━━━━━━━━━━",
+        "Boshqaruv bo‘limini tanlang.",
         reply_markup=admin_menu()
     )
 
 
 ADMIN_BUTTONS = [
-    "📊 Statistika",
     "🎬 Kinolar",
+    "📊 Statistika",
+    "🔐 Kanallar",
+    "📨 Xabar yuborish",
     "👥 Foydalanuvchilar",
-    "📩 So‘rovlar",
-    "➕ Kino qo‘shish",
-    "📢 Xabar yuborish",
-    "👑 Premium boshqaruvi",
-    "💾 Baza nusxasi",
-    "🏠 Bosh menyu"
+    "📥 Zayavkalar",
+    "🎨 Dizayn",
+    "⚙️ Sozlamalar",
+    "✉️ Kino so‘rovlari",
+    "⏪ Orqaga"
 ]
 
 
@@ -139,11 +109,19 @@ async def admin_buttons(message: Message, state: FSMContext):
 
     action = message.text
 
-    if action == "📊 Statistika":
+    if action == "🎬 Kinolar":
+        await message.answer(
+            "🎬 <b>KINOLAR BOSHQARUVI</b>\n\n"
+            "Kerakli bo‘limni tanlang.",
+            reply_markup=movies_menu()
+        )
+
+    elif action == "📊 Statistika":
         users = await fetchone("SELECT COUNT(*) AS n FROM users")
         movies = await fetchone("SELECT COUNT(*) AS n FROM movies")
         today = await fetchone(
-            "SELECT COUNT(*) AS n FROM users WHERE date(joined_at)=date('now')"
+            "SELECT COUNT(*) AS n FROM users "
+            "WHERE date(joined_at)=date('now')"
         )
         premium = await fetchone(
             "SELECT COUNT(*) AS n FROM users "
@@ -157,40 +135,8 @@ async def admin_buttons(message: Message, state: FSMContext):
             f"👥 Jami foydalanuvchilar: <b>{users['n']}</b>\n"
             f"🆕 Bugun qo‘shilganlar: <b>{today['n']}</b>\n"
             f"🎬 Jami kinolar: <b>{movies['n']}</b>\n"
-            f"👑 Premium foydalanuvchilar: <b>{premium['n']}</b>\n\n"
-            "━━━━━━━━━━━━━━━━━━\n"
-            "💎 <i>Bot statistikasi</i>"
+            f"👑 Premium foydalanuvchilar: <b>{premium['n']}</b>"
         )
-
-    elif action == "🎬 Kinolar":
-        movies = await fetchall(
-            "SELECT code, title, year, is_premium FROM movies "
-            "ORDER BY id DESC LIMIT 10"
-        )
-
-        if not movies:
-            return await message.answer("📭 Hozircha kinolar mavjud emas.")
-
-        result = (
-            "🎬 <b>KINOLARR VIP — KINO ARXIVI</b>\n"
-            "━━━━━━━━━━━━━━━━━━\n\n"
-        )
-
-        for movie in movies:
-            access = (
-                "👑 Premium"
-                if movie.get("is_premium")
-                else "🌍 Hamma uchun"
-            )
-            result += (
-                f"🎥 <b>{escape(str(movie['title']))}</b>\n"
-                f"🔢 Kod: <code>{escape(str(movie['code']))}</code>\n"
-                f"📅 Yil: {movie.get('year') or '—'}\n"
-                f"📤 {access}\n"
-                "━━━━━━━━━━━━━━━━━━\n"
-            )
-
-        await message.answer(result)
 
     elif action == "👥 Foydalanuvchilar":
         users = await fetchall(
@@ -212,16 +158,16 @@ async def admin_buttons(message: Message, state: FSMContext):
 
         await message.answer(result)
 
-    elif action == "📩 So‘rovlar":
+    elif action == "✉️ Kino so‘rovlari":
         requests = await fetchall(
             "SELECT user_id, request, created_at FROM requests "
-            "ORDER BY id DESC LIMIT 10"
+            "ORDER BY id DESC LIMIT 20"
         )
 
         if not requests:
             return await message.answer("📭 Hozircha kino so‘rovlari yo‘q.")
 
-        result = "📩 <b>KINO SO‘ROVLARI</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+        result = "✉️ <b>KINO SO‘ROVLARI</b>\n━━━━━━━━━━━━━━━━━━\n\n"
 
         for item in requests:
             result += (
@@ -233,71 +179,171 @@ async def admin_buttons(message: Message, state: FSMContext):
 
         await message.answer(result)
 
-    elif action == "➕ Kino qo‘shish":
-        await state.clear()
-        await state.set_state(AddMovieState.video)
-
+    elif action == "📨 Xabar yuborish":
         await message.answer(
-            "👑 <b>KINOLARR VIP — YANGI KINO</b>\n"
-            "━━━━━━━━━━━━━━━━━━\n\n"
-            "🎬 <b>1-BOSQICH: VIDEO YUKLASH</b>\n\n"
-            "📹 Kino videosini menga yuboring.\n\n"
-            "Keyingi bosqichda kino kodini o‘zingiz kiritasiz."
-            + upload_cancel_text()
-        )
-
-    elif action == "📢 Xabar yuborish":
-        await message.answer(
-            "📢 <b>OMMAVIY XABAR YUBORISH</b>\n"
-            "━━━━━━━━━━━━━━━━━━\n\n"
-            "Barcha foydalanuvchilarga xabar yuborish:\n\n"
+            "📨 <b>XABAR YUBORISH</b>\n\n"
+            "Hozircha barcha foydalanuvchilarga xabar yuborish "
+            "uchun quyidagi buyruq mavjud:\n\n"
             "<code>/broadcast Xabaringiz</code>"
         )
 
-    elif action == "👑 Premium boshqaruvi":
-        await message.answer(
-            "👑 <b>PREMIUM BOSHQARUVI</b>\n"
-            "━━━━━━━━━━━━━━━━━━\n\n"
-            "💎 Premium berish:\n"
-            "<code>/premium user_id kun</code>\n\n"
-            "🚫 Premiumni bekor qilish:\n"
-            "<code>/unpremium user_id</code>"
-        )
-
-    elif action == "💾 Baza nusxasi":
-        await message.answer(
-            "💾 <b>MA’LUMOTLAR BAZASI</b>\n\n"
-            "Zaxira nusxasini olish uchun:\n"
-            "<code>/exportdb</code>"
-        )
-
-    elif action == "🏠 Bosh menyu":
+    elif action == "⏪ Orqaga":
         await state.clear()
         await message.answer(
             "🏠 Asosiy menyuga qaytdingiz.",
             reply_markup=main_menu()
         )
 
+    else:
+        section_names = {
+            "🔐 Kanallar": "Majburiy obuna kanallarini boshqarish",
+            "📥 Zayavkalar": "To‘lov va boshqa zayavkalarni ko‘rish",
+            "🎨 Dizayn": "Bot ko‘rinishi va matnlarini sozlash",
+            "⚙️ Sozlamalar": "Botning umumiy sozlamalari"
+        }
+
+        await message.answer(
+            f"🛠 <b>{action}</b>\n\n"
+            f"{section_names.get(action, 'Ushbu bo‘lim')}\n\n"
+            "Bu bo‘limning funksiyalarini keyingi bosqichda ulaymiz."
+        )
+
 
 # =====================================
-# 🎬 KINO YUKLASH TIZIMI
+# KINOLAR MENYUSI
 # =====================================
 
-@router.message(Command("cancel"))
-async def cancel_movie_upload(message: Message, state: FSMContext):
+MOVIE_BUTTONS = [
+    "📥 Kino yuklash",
+    "📦 Ko‘p kino yuklash",
+    "📝 Kino tahrirlash",
+    "🗑 Kino o‘chirish",
+    "📋 Kinolar ro‘yxati",
+    "👑 Premium kinolar",
+    "🌍 Ommaviy kinolar",
+    "🎨 Kino uslubi",
+    "⬅️ Orqaga"
+]
+
+
+@router.message(StateFilter(None), F.text.in_(MOVIE_BUTTONS))
+async def movie_menu_buttons(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    action = message.text
+
+    if action == "⬅️ Orqaga":
+        await message.answer(
+            "👑 Admin panelga qaytdingiz.",
+            reply_markup=admin_menu()
+        )
+
+    elif action == "📥 Kino yuklash":
+        await state.clear()
+        await state.set_state(AddMovieState.video)
+
+        await message.answer(
+            "🎬 <b>YANGI KINO YUKLASH</b>\n"
+            "━━━━━━━━━━━━━━━━━━\n\n"
+            "📹 Kino videosini menga yuboring.\n\n"
+            "Keyin kino kodi, nomi va tavsifini kiritasiz.",
+            reply_markup=cancel_menu()
+        )
+
+    elif action == "📋 Kinolar ro‘yxati":
+        await show_movies(message, None)
+
+    elif action == "👑 Premium kinolar":
+        await show_movies(message, 1)
+
+    elif action == "🌍 Ommaviy kinolar":
+        await show_movies(message, 0)
+
+    elif action == "🗑 Kino o‘chirish":
+        await state.clear()
+        await state.set_state(DeleteMovieState.code)
+
+        await message.answer(
+            "🗑 <b>KINO O‘CHIRISH</b>\n\n"
+            "O‘chirmoqchi bo‘lgan kinoning raqamli kodini yuboring.",
+            reply_markup=cancel_menu()
+        )
+
+    else:
+        await message.answer(
+            f"🛠 <b>{action}</b>\n\n"
+            "Bu funksiyani keyingi bosqichda ishlab chiqamiz."
+        )
+
+
+async def show_movies(message: Message, premium_filter):
+    query = (
+        "SELECT code, title, year, is_premium FROM movies "
+    )
+    params = ()
+
+    if premium_filter is not None:
+        query += "WHERE is_premium=? "
+        params = (premium_filter,)
+
+    query += "ORDER BY id DESC LIMIT 30"
+
+    movies = await fetchall(query, params)
+
+    if not movies:
+        return await message.answer("📭 Bu bo‘limda kinolar mavjud emas.")
+
+    result = "🎬 <b>KINOLAR RO‘YXATI</b>\n━━━━━━━━━━━━━━━━━━\n\n"
+
+    for movie in movies:
+        access = "👑 Premium" if movie["is_premium"] else "🌍 Ommaviy"
+
+        result += (
+            f"🎥 <b>{escape(str(movie['title']))}</b>\n"
+            f"🔢 Kod: <code>{escape(str(movie['code']))}</code>\n"
+            f"📅 Yil: {movie.get('year') or '—'}\n"
+            f"📤 {access}\n"
+            "━━━━━━━━━━━━━━━━━━\n"
+        )
+
+    await message.answer(result)
+
+
+# =====================================
+# BEKOR QILISH TUGMASI
+# =====================================
+
+@router.message(F.text == "❌ Bekor qilish")
+async def cancel_by_button(message: Message, state: FSMContext):
     if not is_admin(message.from_user.id):
         return
 
     await state.clear()
 
     await message.answer(
-        "❌ <b>KINO YUKLASH BEKOR QILINDI</b>\n\n"
-        "Admin panelga qaytishingiz mumkin.",
-        reply_markup=admin_menu()
+        "❌ Amal bekor qilindi.\n\n"
+        "Kinolar bo‘limiga qaytdingiz.",
+        reply_markup=movies_menu()
     )
 
 
-# 1. VIDEO QABUL QILISH
+@router.message(Command("cancel"))
+async def cancel_command(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    await state.clear()
+
+    await message.answer(
+        "❌ Amal bekor qilindi.",
+        reply_markup=movies_menu()
+    )
+
+
+# =====================================
+# KINO YUKLASH — VIDEO
+# =====================================
 
 @router.message(AddMovieState.video)
 async def receive_movie_video(message: Message, state: FSMContext):
@@ -306,24 +352,25 @@ async def receive_movie_video(message: Message, state: FSMContext):
 
     if not message.video:
         return await message.answer(
-            "⚠️ Iltimos, kinoni Telegram VIDEO shaklida yuboring."
+            "⚠️ Iltimos, kinoni Telegram VIDEO shaklida yuboring.",
+            reply_markup=cancel_menu()
         )
 
     await state.update_data(file_id=message.video.file_id)
     await state.set_state(AddMovieState.code)
 
     await message.answer(
-        "✅ <b>VIDEO QABUL QILINDI!</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
+        "✅ <b>VIDEO QABUL QILINDI!</b>\n\n"
         "🔢 <b>2-BOSQICH: KINO KODI</b>\n\n"
-        "Endi kino uchun maxsus raqamli kod kiriting.\n\n"
-        "Masalan: <code>12345</code>\n\n"
-        "⚠️ Kod faqat raqamlardan iborat bo‘lishi kerak."
-        + upload_cancel_text()
+        "Faqat raqamlardan iborat kod kiriting.\n"
+        "Masalan: <code>12345</code>",
+        reply_markup=cancel_menu()
     )
 
 
-# 2. KINO KODINI QABUL QILISH
+# =====================================
+# KINO KODI
+# =====================================
 
 @router.message(AddMovieState.code)
 async def receive_movie_code(message: Message, state: FSMContext):
@@ -334,9 +381,9 @@ async def receive_movie_code(message: Message, state: FSMContext):
 
     if not code.isdigit() or not (1 <= len(code) <= 12):
         return await message.answer(
-            "⚠️ <b>Noto‘g‘ri kod!</b>\n\n"
-            "Faqat 1–12 xonali raqam kiriting.\n"
-            "Masalan: <code>12345</code>"
+            "⚠️ Kod noto‘g‘ri!\n"
+            "1–12 xonali raqam kiriting.",
+            reply_markup=cancel_menu()
         )
 
     existing = await fetchone(
@@ -346,23 +393,24 @@ async def receive_movie_code(message: Message, state: FSMContext):
 
     if existing:
         return await message.answer(
-            "❌ <b>BU KOD BAND!</b>\n\n"
-            f"🔢 <code>{escape(code)}</code> kodi avval ishlatilgan.\n"
-            "Boshqa raqamli kod kiriting."
+            "❌ Bu kod avval ishlatilgan. Boshqa kod kiriting.",
+            reply_markup=cancel_menu()
         )
 
     await state.update_data(code=code)
     await state.set_state(AddMovieState.title)
 
     await message.answer(
-        "✅ <b>KINO KODI QABUL QILINDI!</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
+        "✅ Kod qabul qilindi!\n\n"
         "📝 <b>3-BOSQICH: KINO NOMI</b>\n\n"
-        "Kino nomini kiriting."
+        "Kino nomini kiriting.",
+        reply_markup=cancel_menu()
     )
 
 
-# 3. KINO NOMINI QABUL QILISH
+# =====================================
+# KINO NOMI
+# =====================================
 
 @router.message(AddMovieState.title)
 async def receive_movie_title(message: Message, state: FSMContext):
@@ -373,21 +421,24 @@ async def receive_movie_title(message: Message, state: FSMContext):
 
     if not title or title.startswith("/"):
         return await message.answer(
-            "⚠️ Iltimos, kino nomini matn shaklida kiriting."
+            "⚠️ Kino nomini matn shaklida kiriting.",
+            reply_markup=cancel_menu()
         )
 
     await state.update_data(title=title)
     await state.set_state(AddMovieState.description)
 
     await message.answer(
-        "✅ <b>KINO NOMI SAQLANDI!</b>\n"
-        "━━━━━━━━━━━━━━━━━━\n\n"
+        "✅ Kino nomi saqlandi!\n\n"
         "📄 <b>4-BOSQICH: KINO TAVSIFI</b>\n\n"
-        "Kino haqida qisqacha ma’lumot yozing."
+        "Kino haqida qisqacha ma’lumot yozing.",
+        reply_markup=cancel_menu()
     )
 
 
-# 4. TAVSIFNI QABUL QILISH
+# =====================================
+# KINO TAVSIFI
+# =====================================
 
 @router.message(AddMovieState.description)
 async def receive_movie_description(message: Message, state: FSMContext):
@@ -398,7 +449,8 @@ async def receive_movie_description(message: Message, state: FSMContext):
 
     if not description or description.startswith("/"):
         return await message.answer(
-            "⚠️ Iltimos, kino tavsifini matn shaklida kiriting."
+            "⚠️ Kino tavsifini matn shaklida kiriting.",
+            reply_markup=cancel_menu()
         )
 
     await state.update_data(description=description)
@@ -412,12 +464,14 @@ async def receive_movie_description(message: Message, state: FSMContext):
         f"🎬 Nomi: <b>{escape(data['title'])}</b>\n"
         f"🔢 Kodi: <code>{escape(data['code'])}</code>\n\n"
         "📤 <b>5-BOSQICH: YUKLASH TURINI TANLANG</b>\n\n"
-        "Kinoni qaysi foydalanuvchilar ko‘ra olsin?",
+        "Kinoni kimlar ko‘ra olsin?",
         reply_markup=movie_visibility_keyboard()
     )
 
 
-# 5. KINO SAQLASH
+# =====================================
+# KINO SAQLASH
+# =====================================
 
 @router.callback_query(
     AddMovieState.visibility,
@@ -431,21 +485,20 @@ async def save_movie_visibility(call: CallbackQuery, state: FSMContext):
 
     if choice == "cancel":
         await state.clear()
-        await call.message.edit_text(
-            "❌ <b>KINO YUKLASH BEKOR QILINDI.</b>"
+        await call.message.edit_text("❌ Kino yuklash bekor qilindi.")
+        await call.message.answer(
+            "Kinolar bo‘limiga qaytdingiz.",
+            reply_markup=movies_menu()
         )
-        await call.answer()
-        return
-
-    data = await state.get_data()
+        return await call.answer()
 
     if choice not in ("premium", "all"):
         return await call.answer("Noto‘g‘ri tanlov.", show_alert=True)
 
+    data = await state.get_data()
     is_premium = 1 if choice == "premium" else 0
 
     try:
-        # Kod boshqa admin tomonidan band qilinmaganini qayta tekshiramiz.
         existing = await fetchone(
             "SELECT id FROM movies WHERE code=?",
             (data["code"],)
@@ -454,11 +507,10 @@ async def save_movie_visibility(call: CallbackQuery, state: FSMContext):
         if existing:
             await state.set_state(AddMovieState.code)
             await call.message.edit_text(
-                "❌ <b>BU KOD BAND BO‘LIB QOLDI!</b>\n\n"
-                "Iltimos, boshqa raqamli kod yuboring."
+                "❌ Bu kod band bo‘lib qoldi.\n"
+                "Boshqa raqamli kod yuboring."
             )
-            await call.answer()
-            return
+            return await call.answer()
 
         await execute(
             """
@@ -487,24 +539,78 @@ async def save_movie_visibility(call: CallbackQuery, state: FSMContext):
             "🎉 <b>KINO MUVAFFAQIYATLI YUKLANDI!</b>\n"
             "━━━━━━━━━━━━━━━━━━\n\n"
             f"🎬 <b>{escape(data['title'])}</b>\n"
-            f"🔢 Kino kodi: <code>{escape(data['code'])}</code>\n"
+            f"🔢 Kod: <code>{escape(data['code'])}</code>\n"
             f"📤 Ko‘rinishi: {visibility}\n\n"
-            "✅ Kino bazaga saqlandi.\n"
-            "💎 KINOLARR VIP"
+            "✅ Kino bazaga saqlandi."
+        )
+
+        await call.message.answer(
+            "Kinolar bo‘limiga qaytdingiz.",
+            reply_markup=movies_menu()
         )
 
     except Exception:
         await state.clear()
         await call.message.edit_text(
-            "❌ <b>KINO SAQLASHDA XATOLIK!</b>\n\n"
-            "Qaytadan urinib ko‘ring yoki Render loglarini tekshiring."
+            "❌ Kino saqlashda xatolik yuz berdi."
+        )
+        await call.message.answer(
+            "Kinolar bo‘limiga qaytdingiz.",
+            reply_markup=movies_menu()
         )
 
     await call.answer()
 
 
 # =====================================
-# 🛠 ESKI ADMIN BUYRUQLARI
+# KINO O‘CHIRISH
+# =====================================
+
+@router.message(DeleteMovieState.code)
+async def receive_delete_code(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    code = (message.text or "").strip()
+
+    if not code.isdigit():
+        return await message.answer(
+            "⚠️ Faqat raqamli kino kodini yuboring.",
+            reply_markup=cancel_menu()
+        )
+
+    movie = await fetchone(
+        "SELECT id, title FROM movies WHERE code=?",
+        (code,)
+    )
+
+    if not movie:
+        return await message.answer(
+            "❌ Bu kodli kino topilmadi. Boshqa kod kiriting.",
+            reply_markup=cancel_menu()
+        )
+
+    await execute(
+        "DELETE FROM favorites WHERE movie_id=?",
+        (movie["id"],)
+    )
+    await execute(
+        "DELETE FROM movies WHERE id=?",
+        (movie["id"],)
+    )
+
+    await state.clear()
+
+    await message.answer(
+        f"✅ <b>KINO O‘CHIRILDI</b>\n\n"
+        f"🎬 {escape(str(movie['title']))}\n"
+        f"🔢 Kod: <code>{escape(code)}</code>",
+        reply_markup=movies_menu()
+    )
+
+
+# =====================================
+# ESKI ADMIN BUYRUQLARI
 # =====================================
 
 @router.message(Command("addmovie"))
@@ -669,7 +775,7 @@ async def broadcast(message: Message):
             failed += 1
 
     await message.answer(
-        "📢 <b>XABAR YUBORISH YAKUNLANDI</b>\n\n"
+        "📨 <b>XABAR YUBORISH YAKUNLANDI</b>\n\n"
         f"✅ Yuborildi: {sent}\n"
         f"❌ Yuborilmadi: {failed}"
     )
