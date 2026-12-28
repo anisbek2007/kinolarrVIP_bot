@@ -10,6 +10,38 @@ from keyboards import movie_actions
 router = Router()
 
 
+MENU_BUTTONS = {
+    "🔎 Kino qidirish",
+    "📂 Kategoriyalar",
+    "🆕 Yangi kinolar",
+    "🔥 Mashhur kinolar",
+    "❤️ Sevimlilar",
+    "👑 Premium",
+    "📩 Kino so‘rash",
+    "👤 Profil",
+    "🎬 Kinolar",
+    "📊 Statistika",
+    "🔐 Kanallar",
+    "📨 Xabar yuborish",
+    "👥 Foydalanuvchilar",
+    "📥 Zayavkalar",
+    "🎨 Dizayn",
+    "⚙️ Sozlamalar",
+    "✉️ Kino so‘rovlari",
+    "⏪ Orqaga",
+    "⬅️ Orqaga",
+    "📥 Kino yuklash",
+    "📦 Ko‘p kino yuklash",
+    "📝 Kino tahrirlash",
+    "🗑 Kino o‘chirish",
+    "📋 Kinolar ro‘yxati",
+    "👑 Premium kinolar",
+    "🌍 Ommaviy kinolar",
+    "🎨 Kino uslubi",
+    "❌ Bekor qilish",
+}
+
+
 def has_active_premium(user):
     if not user or not user.get("premium_until"):
         return False
@@ -105,9 +137,7 @@ async def send_movie(message, movie):
 
 @router.message(F.text == "🔎 Kino qidirish")
 async def ask_search(message: Message):
-    await message.answer(
-        "🔎 Kino nomini yoki kodini yuboring."
-    )
+    await message.answer("🔎 Kino nomini yoki kodini yuboring.")
 
 
 @router.message(F.text == "📂 Kategoriyalar")
@@ -124,9 +154,7 @@ async def categories(message: Message):
     )
 
     if not rows:
-        return await message.answer(
-            "Hozircha kategoriyalar mavjud emas."
-        )
+        return await message.answer("Hozircha kategoriyalar mavjud emas.")
 
     await message.answer(
         "📂 <b>Kategoriyalar:</b>\n\n"
@@ -181,10 +209,7 @@ async def favorite_toggle(call: CallbackQuery):
     )
 
     if not movie:
-        return await call.answer(
-            "Kino topilmadi.",
-            show_alert=True
-        )
+        return await call.answer("Kino topilmadi.", show_alert=True)
 
     exists = await fetchone(
         """
@@ -203,7 +228,6 @@ async def favorite_toggle(call: CallbackQuery):
             """,
             (call.from_user.id, movie["id"])
         )
-
         await call.answer("Sevimlilardan o‘chirildi.")
     else:
         await execute(
@@ -213,18 +237,17 @@ async def favorite_toggle(call: CallbackQuery):
             """,
             (call.from_user.id, movie["id"])
         )
-
         await call.answer("Sevimlilarga qo‘shildi.")
 
 
-@router.message()
+@router.message(F.text)
 async def search_movie(message: Message):
     if not message.text or message.text.startswith("/"):
         return
 
     query = message.text.strip()
 
-    if not query:
+    if not query or query in MENU_BUTTONS:
         return
 
     await execute(
