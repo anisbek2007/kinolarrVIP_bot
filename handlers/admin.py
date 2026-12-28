@@ -1,14 +1,20 @@
 
 from datetime import datetime, timedelta
 import os
+import secrets
 import aiosqlite
 
 from aiogram import Router, F
-from aiogram.filters import Command
+from aiogram.filters import Command, StateFilter
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
 from aiogram.types import (
     Message,
+    CallbackQuery,
     ReplyKeyboardMarkup,
     KeyboardButton,
+    InlineKeyboardMarkup,
+    InlineKeyboardButton,
     FSInputFile
 )
 
@@ -19,8 +25,19 @@ from keyboards import main_menu
 router = Router()
 
 
+# ==============================
+# ADMIN VA KINO YUKLASH HOLATLARI
+# ==============================
+
 def is_admin(user_id):
     return user_id in ADMIN_IDS
+
+
+class AddMovieState(StatesGroup):
+    video = State()
+    title = State()
+    description = State()
+    visibility = State()
 
 
 def admin_menu():
@@ -50,6 +67,33 @@ def admin_menu():
     )
 
 
+def movie_visibility_keyboard():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="👑 Premiumga yuklash",
+                callback_data="movie_visibility:premium"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="🌍 Hammaga yuklash",
+                callback_data="movie_visibility:all"
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="❌ Bekor qilish",
+                callback_data="movie_visibility:cancel"
+            )
+        ]
+    ])
+
+
+# ==============================
+# ADMIN PANEL
+# ==============================
+
 @router.message(Command("admin"))
 async def admin_help(message: Message):
     if not is_admin(message.from_user.id):
@@ -75,8 +119,8 @@ ADMIN_BUTTONS = [
 ]
 
 
-@router.message(F.text.in_(ADMIN_BUTTONS))
-async def admin_buttons(message: Message):
+@router.message(StateFilter(None), F.text.in_(ADMIN_BUTTONS))
+async def admin_buttons(message: Message, state: FSMContext):
     if not is_admin(message.from_user.id):
         return
 
@@ -98,7 +142,8 @@ async def admin_buttons(message: Message):
 
     elif action == "🎬 Kinolar":
         movies = await fetchall(
-            "SELECT code, title, year FROM movies ORDER BY id DESC LIMIT 10"
+            "SELECT code, title, year, is_premium FROM movies "
+            "ORDER BY id DESC LIMIT 10"
         )
 
         if not movies:
@@ -107,9 +152,11 @@ async def admin_buttons(message: Message):
         result = "🎬 <b>OXIRGI 10 TA KINO</b>\n\n"
 
         for movie in movies:
+            access = "👑 Premium" if movie.get("is_premium") else "🌍 Hamma uchun"
             result += (
                 f"🔹 {movie['title']} ({movie.get('year') or '—'})\n"
-                f"🔢 Kod: <code>{movie['code']}</code>\n\n"
+                f"🔢 Kod: <code>{movie['code']}</code>\n"
+                f"📤 {access}\n\n"
             )
 
         await message.answer(result)
@@ -154,11 +201,13 @@ async def admin_buttons(message: Message):
         await message.answer(result)
 
     elif action == "➕ Kino qo‘shish":
+        await state.clear()
+        await state.set_state(AddMovieState.video)
+
         await message.answer(
-            "➕ <b>KINO QO‘SHISH</b>\n\n"
-            "Quyidagi formatdan foydalaning:\n\n"
-            "<code>/addmovie kod | nom | yil | janr | til | sifat | "
-            "kategoriya | poster_url | tavsif | video_file_id</code>"
+            "🎬 <b>KINO YUKLASH</b>\n\n"
+            "1️⃣ Avval kino videosini yuboring.\n\n"
+            "Bekor qilish uchun /cancel yuboring."
         )
 
     elif action == "📢 Xabar yuborish":
@@ -184,11 +233,148 @@ async def admin_buttons(message: Message):
         )
 
     elif action == "🏠 Bosh menyu":
+        await state.clear()
         await message.answer(
             "🏠 Asosiy menyu",
             reply_markup=main_menu()
         )
 
+
+# ==============================
+# KINO YUKLASH FSM
+# ==============================
+
+@router.message(Command("cancel"))
+async def cancel_movie_upload(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    await state.clear()
+    await message.answer(
+        "❌ Kino yuklash bekor qilindi.",
+        reply_markup=admin_menu()
+    )
+
+
+@router.message(AddMovieState.video)
+async def receive_movie_video(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    if not message.video:
+        return await message.answer(
+            "❗ Iltimos, kino videosini video shaklida yuboring."
+        )
+
+    await state.update_data(file_id=message.video.file_id)
+    await state.set_state(AddMovieState.title)
+
+    await message.answer("✍️ 2️⃣ Endi kino nomini kiriting:")
+
+
+@router.message(AddMovieState.title)
+async def receive_movie_title(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    title = (message.text or "").strip()
+
+    if not title or title.startswith("/"):
+        return await message.answer("❗ Kino nomini matn shaklida kiriting.")
+
+    await state.update_data(title=title)
+    await state.set_state(AddMovieState.description)
+
+    await message.answer("📝 3️⃣ Kino haqida ma'lumot (tavsif) kiriting:")
+
+
+@router.message(AddMovieState.description)
+async def receive_movie_description(message: Message, state: FSMContext):
+    if not is_admin(message.from_user.id):
+        return
+
+    description = (message.text or "").strip()
+
+    if not description or description.startswith("/"):
+        return await message.answer("❗ Kino tavsifini matn shaklida kiriting.")
+
+    await state.update_data(description=description)
+    await state.set_state(AddMovieState.visibility)
+
+    await message.answer(
+        "📤 4️⃣ Kinoni qayerga yuklaymiz?",
+        reply_markup=movie_visibility_keyboard()
+    )
+
+
+@router.callback_query(
+    AddMovieState.visibility,
+    F.data.startswith("movie_visibility:")
+)
+async def save_movie_visibility(call: CallbackQuery, state: FSMContext):
+    if not is_admin(call.from_user.id):
+        return await call.answer("Ruxsat yo‘q.", show_alert=True)
+
+    choice = call.data.split(":")[1]
+
+    if choice == "cancel":
+        await state.clear()
+        await call.message.edit_text("❌ Kino yuklash bekor qilindi.")
+        await call.answer()
+        return
+
+    data = await state.get_data()
+
+    code = str(secrets.randbelow(900000) + 100000)
+
+    while await fetchone("SELECT id FROM movies WHERE code=?", (code,)):
+        code = str(secrets.randbelow(900000) + 100000)
+
+    is_premium = 1 if choice == "premium" else 0
+
+    try:
+        await execute(
+            """
+            INSERT INTO movies
+            (code, title, description, file_id, is_premium)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                code,
+                data["title"],
+                data["description"],
+                data["file_id"],
+                is_premium
+            )
+        )
+
+        await state.clear()
+
+        visibility = (
+            "👑 Faqat Premium foydalanuvchilar"
+            if is_premium
+            else "🌍 Barcha foydalanuvchilar"
+        )
+
+        await call.message.edit_text(
+            "✅ <b>KINO MUVAFFAQIYATLI YUKLANDI!</b>\n\n"
+            f"🎬 Nomi: {data['title']}\n"
+            f"🔢 Kodi: <code>{code}</code>\n"
+            f"📤 Ko‘rinishi: {visibility}"
+        )
+
+    except Exception:
+        await state.clear()
+        await call.message.edit_text(
+            "❌ Kino saqlashda xatolik yuz berdi."
+        )
+
+    await call.answer()
+
+
+# ==============================
+# ESKI BUYRUQLAR
+# ==============================
 
 @router.message(Command("addmovie"))
 async def add_movie(message: Message):
