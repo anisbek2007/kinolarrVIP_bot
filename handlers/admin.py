@@ -316,23 +316,32 @@ async def movie_list(message: Message):
         return
 
     movies = await fetchall(
-        "SELECT code, title, year FROM movies ORDER BY id DESC LIMIT 30"
+        "SELECT code, title, year FROM movies ORDER BY id DESC"
     )
 
     if not movies:
         await message.answer("Hozircha kinolar mavjud emas.")
         return
 
-    text = "📋 <b>Oxirgi kinolar:</b>\n\n"
+    page_size = 10
+    total = len(movies)
 
-    for movie in movies:
-        text += (
-            f"🎬 {movie['title']}\n"
-            f"🔢 Kod: <code>{movie['code']}</code>\n"
-            f"📅 Yil: {movie['year'] or 'Noma’lum'}\n\n"
+    for start in range(0, total, page_size):
+        page = movies[start:start + page_size]
+
+        text = (
+            f"📋 <b>Kinolar ro‘yxati "
+            f"({start + 1}–{start + len(page)}/{total})</b>\n\n"
         )
 
-    await message.answer(text)
+        for movie in page:
+            text += (
+                f"🎬 {movie['title']}\n"
+                f"🔢 Kod: <code>{movie['code']}</code>\n"
+                f"📅 Yil: {movie['year'] or 'Noma’lum'}\n\n"
+            )
+
+        await message.answer(text)
 
 
 # =========================
@@ -375,6 +384,10 @@ async def other_admin_sections(message: Message):
         "Bu bo‘limni keyingi bosqichda sozlaymiz."
     )
 
+
+# =========================
+# KINO BO‘LIMLARI
+# =========================
 
 @router.message(StateFilter(None), F.text.in_({
     "📦 Ko‘p kino yuklash",
