@@ -130,7 +130,12 @@ async def add_movie_video(message: Message, state: FSMContext):
     )
 
 
-@router.message(AddMovieState.video)
+@router.message(
+    AddMovieState.video,
+    ~F.video,
+    F.text != "❌ Bekor qilish",
+    ~F.text.startswith("/")
+)
 async def invalid_video(message: Message):
     await message.answer("Iltimos, kino videosini yuboring.")
 
